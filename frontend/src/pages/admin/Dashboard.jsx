@@ -66,6 +66,7 @@ const AdminDashboard = () => {
       setError(null);
       try {
         const dashboardRes = await api.get(endpoints.dashboard.admin);
+        console.log("Dashboard response:", dashboardRes);
         const dashboardData = await readJsonResponse(
           dashboardRes,
           "Failed to load dashboard data.",

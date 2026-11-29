@@ -7,8 +7,6 @@ import {
   CardContent,
   LinearProgress,
   Grid,
-  Divider,
-  // @ts-ignore
   Chip,
   useTheme,
   Tabs,
@@ -21,13 +19,11 @@ import {
   IconButton,
   Link,
   Alert as MuiAlert,
-  alpha,
 } from "@mui/material";
 import {
   Lightbulb,
   School,
   // @ts-ignore
-  CalendarToday,
   Warning,
   ExpandMore,
   ExpandLess,
@@ -55,6 +51,7 @@ const StudentRecommendations = () => {
   const primaryColor = theme.palette.primary.main;
   const errorColor = theme.palette.error.main;
 
+  //@ts-ignore
   const formatDate = (dateString) => {
     if (!dateString) return "Date inconnue";
     const date = new Date(dateString);

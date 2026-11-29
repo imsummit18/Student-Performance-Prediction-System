@@ -111,11 +111,11 @@ const TeacherAnalysis = () => {
     if (!category) return theme.palette.grey[500];
     
     const categoryLower = category.toLowerCase();
-    if (categoryLower.includes('bon performeur') || categoryLower.includes('excellent')) {
+    if (categoryLower.includes('high performer') || categoryLower.includes('excellent')) {
       return theme.palette.success.main;
-    } else if (categoryLower.includes('moyenne performance')) {
+    } else if (categoryLower.includes('average performance')) {
       return theme.palette.warning.main;
-    } else if (categoryLower.includes('à risque')) {
+    } else if (categoryLower.includes('at risk')) {
       return theme.palette.error.main;
     } else {
       return theme.palette.grey[500];

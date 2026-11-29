@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 def get_performance_distribution(students_queryset):
     """Calculates distribution of global performance categories."""
     perfs = Performance.objects.filter(etudiant__in=students_queryset)
-    # Categories: 'Bon performeur', 'Moyenne performance', 'À risque', 'Non Analysé'
+    # Categories: 'High performer', 'Average performance', 'At risk', 'Not analyzed'
     # Since 'categorie_risque' is a CharField, we group by it.
     dist = perfs.values('categorie_risque').annotate(count=Count('id'))
     
@@ -52,7 +52,7 @@ def admin_dashboard_stats(request):
         global_avg = global_avg_q['moyenne_generale__avg'] or 0
         
         # At Risk Count
-        at_risk_count = Performance.objects.filter(categorie_risque='À risque').count()
+        at_risk_count = Performance.objects.filter(categorie_risque='At risk').count()
         
         # Mock Attendance (since Note has assiduite/presence, we aggregate that)
         # Note: 'presence' in Note model is integer. Let's assume it's hours/days.
@@ -65,7 +65,7 @@ def admin_dashboard_stats(request):
         # Chart: Performance Distribution (Pie)
         perf_dist, _ = get_performance_distribution(students)
         if not perf_dist:
-             perf_dist = [{'name': 'Non Analysé', 'value': total_students}]
+             perf_dist = [{'name': 'Not analyzed', 'value': total_students}]
 
         # Chart: Teacher Workload (Top 5 Teachers by Student Count)
         # Assuming teachers are linked to classes, and classes to students.
@@ -142,7 +142,7 @@ def teacher_dashboard_stats(request):
         my_avg = my_notes.aggregate(Avg('note_module'))['note_module__avg'] or 0
         
         # At Risk in my classes (Global Status)
-        at_risk = Performance.objects.filter(etudiant_id__in=students_ids, categorie_risque='À risque').count()
+        at_risk = Performance.objects.filter(etudiant_id__in=students_ids, categorie_risque='At risk').count()
         
         # 2. Charts
         
@@ -235,7 +235,7 @@ def student_dashboard_stats(request):
         
         # Global Perf (for Rank/Status)
         perf = Performance.objects.filter(etudiant=student).first()
-        status_label = perf.categorie_risque if perf else "Non Analysé"
+        status_label = perf.categorie_risque if perf else "Not analyzed"
         
         # 2. Charts
         

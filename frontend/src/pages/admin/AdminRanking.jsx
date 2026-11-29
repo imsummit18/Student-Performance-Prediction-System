@@ -37,15 +37,15 @@ import {
 import { api, endpoints } from '../../services/api';
 
 const STATUS_CONFIG = {
-  'Bon performeur': {
+  'High performer': {
     color: '#4CAF50',
     icon: <CheckCircleIcon />
   },
-  'Moyenne performance': {
+  'Average performance': {
     color: '#FFC107',
     icon: <WarningIcon />
   },
-  'À risque': {
+  'At risk': {
     color: '#F44336',
     icon: <ErrorIcon />
   }

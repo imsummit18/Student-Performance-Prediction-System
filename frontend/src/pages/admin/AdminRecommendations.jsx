@@ -14,9 +14,9 @@ import {
 import { api, endpoints } from '../../services/api';
 
 const STATUS_CONFIG = {
-  'À risque': { color: '#F44336', icon: <ErrorIcon /> },
-  'Moyenne performance': { color: '#FFC107', icon: <WarningIcon /> },
-  'Bon performeur': { color: '#4CAF50', icon: <CheckCircleIcon /> }
+  'At risk': { color: '#F44336', icon: <ErrorIcon /> },
+  'Average performance': { color: '#FFC107', icon: <WarningIcon /> },
+  'High performer': { color: '#4CAF50', icon: <CheckCircleIcon /> }
 };
 
 const PRIORITY_ICONS = {

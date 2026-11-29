@@ -3,7 +3,7 @@ from rest_framework.permissions import BasePermission
 
 class HasUserType(BasePermission):
     allowed_user_types = ()
-    message = "Accès non autorisé"
+    message = "You do not have permission to access this resource."
 
     def has_permission(self, request, view):
         return bool(

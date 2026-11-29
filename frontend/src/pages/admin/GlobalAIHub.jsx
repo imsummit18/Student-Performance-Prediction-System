@@ -56,12 +56,12 @@ import { ManagementHeader } from "../../components/ManagementUI";
 // --- STYLED COMPONENTS & CONSTANTS ---
 
 const STATUS_CONFIG = {
-  "À risque": { color: "error", icon: <ErrorIcon fontSize="small" /> },
-  "Moyenne performance": {
+  "At risk": { color: "error", icon: <ErrorIcon fontSize="small" /> },
+  "Average performance": {
     color: "warning",
     icon: <WarningIcon fontSize="small" />,
   },
-  "Bon performeur": {
+  "High performer": {
     color: "success",
     icon: <CheckCircleIcon fontSize="small" />,
   },

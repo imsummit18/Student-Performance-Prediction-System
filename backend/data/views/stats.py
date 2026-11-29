@@ -68,9 +68,9 @@ def get_category_distribution(request):
 
     # Color mapping for categories
     color_map = {
-        'À risque': '#F44336',  # Red
-        'Moyenne performance': '#FFC107',   # Amber
-        'Bon performeur': '#4CAF50',     # Green
+        'At risk': '#F44336',  # Red
+        'Average performance': '#FFC107',   # Amber
+        'High performer': '#4CAF50',     # Green
     }
 
     # Transform data for frontend

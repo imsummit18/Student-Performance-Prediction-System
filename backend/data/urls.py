@@ -61,6 +61,7 @@ urlpatterns = [
     path('api/ml/class-alerts/', ml.get_class_alerts, name='get-class-alerts'),
     path('api/ml/class-recommendations/', ml.get_class_recommendations, name='get-class-recommendations'),
     path('api/ml/class-dashboard/', ml.class_dashboard, name='class-dashboard'),
+    path('api/ml/teacher-early-warning/', ml.teacher_early_warning, name='teacher-early-warning'),
     path('api/predict-grades/', ml.predict_grades, name='predict-grades'),
    
     # Teacher Dashboard

@@ -1,7 +1,10 @@
+from types import SimpleNamespace
+from unittest.mock import patch
+
 from django.test import TestCase
 from rest_framework.test import APIClient
 
-from .models import Classe, Matiere, Utilisateur
+from .models import Classe, Matiere, Note, Performance, Utilisateur
 
 
 class RolePermissionTests(TestCase):
@@ -63,3 +66,50 @@ class RolePermissionTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.data["success"])
+
+    @patch("data.views.ml._update_class_predictions")
+    @patch("data.views.ml.apps.get_app_config")
+    def test_teacher_early_warning_returns_grade_factors_and_risk(
+        self, get_app_config, update_predictions
+    ):
+        get_app_config.return_value = SimpleNamespace(
+            model_classif=object(), model_reg=object()
+        )
+        Performance.objects.create(
+            etudiant=self.student,
+            moyenne_generale=8.5,
+            categorie_risque="At risk",
+        )
+        Note.objects.create(
+            etudiant=self.student,
+            matiere=self.matiere,
+            note_module=8.5,
+            note_devoir_projet=8.0,
+            assiduite=1.0,
+            presence=20,
+        )
+
+        self.client.force_authenticate(user=self.teacher)
+        response = self.client.post("/api/ml/teacher-early-warning/", {}, format="json")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["summary"]["high"], 1)
+        self.assertEqual(response.data["students"][0]["risk_level"], "High")
+        self.assertTrue(response.data["students"][0]["alert_generated"])
+        self.assertIn("Semester 1 average: 8.50/20.", response.data["students"][0]["factors"])
+        update_predictions.assert_called_once_with(self.classe.id)
+
+    def test_student_cannot_access_teacher_early_warning(self):
+        self.client.force_authenticate(user=self.student)
+        response = self.client.post("/api/ml/teacher-early-warning/", {}, format="json")
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_classification_rejects_invalid_class_id(self):
+        self.client.force_authenticate(user=self.teacher)
+        response = self.client.post(
+            "/api/ml/classify-class/", {"class_id": "invalid"}, format="json"
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data["success"], False)

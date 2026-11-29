@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { 
-  Box, Typography, Grid, Card, CardContent, Divider, CircularProgress, 
-  Alert, useTheme, Avatar
+    Box, Typography, Grid, Card, CardContent, Divider, CircularProgress,
+    Alert, useTheme, Avatar, Button, Chip, Paper, Stack, Table, TableBody,
+    TableCell, TableContainer, TableHead, TableRow
 } from '@mui/material';
 import { 
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
@@ -27,6 +28,9 @@ const TeacherDashboard = () => {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
     const [stats, setStats] = useState(null);
+    const [earlyWarning, setEarlyWarning] = useState(null);
+    const [riskLoading, setRiskLoading] = useState(false);
+    const [riskError, setRiskError] = useState(null);
 
     useEffect(() => {
         const fetchStats = async () => {
@@ -50,6 +54,23 @@ const TeacherDashboard = () => {
 
         fetchStats();
     }, []);
+
+    const runEarlyWarningScan = async () => {
+        setRiskLoading(true);
+        setRiskError(null);
+        try {
+            const response = await api.post(endpoints.ml.teacherEarlyWarning, {});
+            const data = await response.json();
+            if (!response.ok || !data.success) {
+                throw new Error(data.error || data.message || 'Unable to run the early-warning scan.');
+            }
+            setEarlyWarning(data);
+        } catch (scanError) {
+            setRiskError(scanError.message || 'Unable to run the early-warning scan.');
+        } finally {
+            setRiskLoading(false);
+        }
+    };
 
     if (loading) return <DashboardLoading />;
     if (error) return <Box p={3}><Alert severity="error">{error}</Alert></Box>;
@@ -105,6 +126,115 @@ const TeacherDashboard = () => {
                     />
                 </Grid>
             </Grid>
+
+            <Box component="section" aria-labelledby="early-warning-title" sx={{ mb: 4 }}>
+                <Stack
+                    direction={{ xs: 'column', sm: 'row' }}
+                    alignItems={{ xs: 'stretch', sm: 'center' }}
+                    justifyContent="space-between"
+                    spacing={1.5}
+                    sx={{ mb: 2 }}
+                >
+                    <Box>
+                        <Typography id="early-warning-title" variant="h6" fontWeight={800}>
+                            Early warning
+                        </Typography>
+                        <Typography variant="body2" color="text.secondary">
+                            Risk is based on the existing model and recorded semester grades. Attendance is not used.
+                        </Typography>
+                    </Box>
+                    <Button
+                        variant="contained"
+                        startIcon={riskLoading ? <CircularProgress size={18} color="inherit" /> : <FactCheckIcon />}
+                        disabled={riskLoading}
+                        onClick={runEarlyWarningScan}
+                        sx={{ alignSelf: { xs: 'stretch', sm: 'auto' } }}
+                    >
+                        {riskLoading ? 'Scanning...' : 'Run risk scan'}
+                    </Button>
+                </Stack>
+
+                {riskError && <Alert severity="error" sx={{ mb: 2 }}>{riskError}</Alert>}
+
+                {earlyWarning && (
+                    <>
+                        <Grid container spacing={1.5} sx={{ mb: 2 }}>
+                            {[
+                                { key: 'high', label: 'High risk', color: 'error' },
+                                { key: 'medium', label: 'Medium risk', color: 'warning' },
+                                { key: 'low', label: 'Low risk', color: 'success' },
+                                { key: 'not_analyzed', label: 'Not analyzed', color: 'default' },
+                            ].map((item) => (
+                                <Grid item xs={6} sm={3} key={item.key}>
+                                    <Paper variant="outlined" sx={{ p: 1.5, height: '100%' }}>
+                                        <Typography variant="caption" color="text.secondary">
+                                            {item.label}
+                                        </Typography>
+                                        <Typography variant="h5" fontWeight={800}>
+                                            {earlyWarning.summary?.[item.key] ?? 0}
+                                        </Typography>
+                                    </Paper>
+                                </Grid>
+                            ))}
+                        </Grid>
+
+                        {earlyWarning.students?.length ? (
+                            <TableContainer component={Paper} variant="outlined">
+                                <Table size="small" aria-label="Student early-warning risk results">
+                                    <TableHead>
+                                        <TableRow>
+                                            <TableCell>Student</TableCell>
+                                            <TableCell>Class</TableCell>
+                                            <TableCell>Risk</TableCell>
+                                            <TableCell align="right">Predicted average</TableCell>
+                                            <TableCell>Grade factors</TableCell>
+                                        </TableRow>
+                                    </TableHead>
+                                    <TableBody>
+                                        {earlyWarning.students.map((student) => (
+                                            <TableRow key={student.student_id} hover>
+                                                <TableCell sx={{ fontWeight: 700 }}>{student.student_name}</TableCell>
+                                                <TableCell>{student.class_name}</TableCell>
+                                                <TableCell>
+                                                    <Chip
+                                                        size="small"
+                                                        label={student.risk_level}
+                                                        color={student.risk_level === 'High' ? 'error' : student.risk_level === 'Medium' ? 'warning' : 'success'}
+                                                    />
+                                                </TableCell>
+                                                <TableCell align="right">
+                                                    {Number.isFinite(Number(student.predicted_average))
+                                                        ? Number(student.predicted_average).toFixed(2)
+                                                        : 'N/A'}
+                                                </TableCell>
+                                                <TableCell>
+                                                    <Stack spacing={0.25}>
+                                                        {(student.factors || []).map((factor) => (
+                                                            <Typography key={factor} variant="body2">{factor}</Typography>
+                                                        ))}
+                                                        <Typography variant="caption" color="text.secondary">
+                                                            {student.explanation_note}
+                                                        </Typography>
+                                                        {student.alert_generated && (
+                                                            <Typography variant="caption" color="error.main" fontWeight={700}>
+                                                                High-risk alert generated
+                                                            </Typography>
+                                                        )}
+                                                    </Stack>
+                                                </TableCell>
+                                            </TableRow>
+                                        ))}
+                                    </TableBody>
+                                </Table>
+                            </TableContainer>
+                        ) : (
+                            <Alert severity="info" variant="outlined">
+                                No students have enough recorded semester grades for a risk prediction.
+                            </Alert>
+                        )}
+                    </>
+                )}
+            </Box>
 
             {/* --- 4 CHARTS (GRID 2x2) --- */}
             <Grid container spacing={3}>

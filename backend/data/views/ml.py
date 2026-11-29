@@ -13,11 +13,128 @@ from django.utils import timezone
 import pandas as pd
 import random
 
-from ..models import Utilisateur, Performance, Alerte, Note, Recommandation
-from ..ml_utils import predict_student, prepare_student_data
-from ..permissions import IsAdminOrTeacherUserType
+from ..models import (
+    Alerte,
+    Classe,
+    Matiere,
+    Note,
+    Performance,
+    Recommandation,
+    Utilisateur,
+)
+from ..ml_utils import (
+    get_student_grade_factors,
+    predict_student,
+    prepare_student_data,
+)
+from ..permissions import IsAdminOrTeacherUserType, IsTeacherUserType
 
 logger = logging.getLogger(__name__)
+
+PERFORMANCE_RISK_LEVELS = {
+    "At risk": "High",
+    "Average performance": "Medium",
+    "High performer": "Low",
+}
+ALERT_RISK_LEVEL = "High"
+GENERATED_ALERT_PREFIX = "At risk: predicted average is "
+GENERATED_RECOMMENDATIONS = (
+    "Strengthen foundations in mathematics and algorithms.",
+    "Attend weekly tutoring sessions.",
+    "Explore practical projects to reinforce learning.",
+    "Review additional online learning resources.",
+    "Explore advanced topics such as AI and big data.",
+    "Take part in hackathons or research projects.",
+)
+
+
+def _grade_explanation(student, risk_level):
+    grades = get_student_grade_factors(student)
+    factors = []
+    semester_1 = grades["semester_1"]
+    semester_2 = grades["semester_2"]
+
+    if semester_1 is not None:
+        factors.append(f"Semester 1 average: {semester_1:.2f}/20.")
+    if semester_2 is not None:
+        factors.append(f"Semester 2 average: {semester_2:.2f}/20.")
+
+    if semester_1 is not None and semester_2 is not None:
+        difference = semester_2 - semester_1
+        if difference <= -0.5:
+            factors.append(f"Semester 2 is {abs(difference):.2f} points lower than semester 1.")
+        elif difference >= 0.5:
+            factors.append(f"Semester 2 is {difference:.2f} points higher than semester 1.")
+        else:
+            factors.append("Semester averages are broadly stable.")
+    elif semester_1 is not None:
+        factors.append("Semester 2 grades are not available yet.")
+    elif semester_2 is not None:
+        factors.append("Semester 1 grades are not available.")
+
+    return {
+        "risk_level": risk_level,
+        "factors": factors,
+        "explanation_note": (
+            "Factors summarize recorded semester grades used as model inputs; "
+            "they describe associations and do not establish causes."
+        ),
+    }
+
+
+def _teacher_class_ids(teacher):
+    taught_class_ids = Matiere.objects.filter(
+        enseignant=teacher, classe__isnull=False
+    ).values_list("classe_id", flat=True)
+    managed_class_ids = Classe.objects.filter(
+        enseignant_responsable=teacher
+    ).values_list("id", flat=True)
+    return set(taught_class_ids).union(managed_class_ids)
+
+
+def _validated_class_id(request):
+    raw_class_id = request.data.get("class_id")
+    if raw_class_id in (None, ""):
+        return None, Response(
+            {"success": False, "error": "class_id is required"},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    if isinstance(raw_class_id, bool) or (
+        isinstance(raw_class_id, float) and not raw_class_id.is_integer()
+    ):
+        return None, Response(
+            {"success": False, "error": "class_id must be a positive integer"},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    try:
+        class_id = int(raw_class_id)
+    except (TypeError, ValueError):
+        return None, Response(
+            {"success": False, "error": "class_id must be a positive integer"},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    if class_id <= 0:
+        return None, Response(
+            {"success": False, "error": "class_id must be a positive integer"},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    if not Classe.objects.filter(pk=class_id).exists():
+        return None, Response(
+            {"success": False, "error": "Class not found"},
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    if request.user.user_type == "teacher" and class_id not in _teacher_class_ids(
+        request.user
+    ):
+        return None, Response(
+            {"success": False, "error": "You do not have access to this class"},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+    return class_id, None
+
 
 def _update_class_predictions(class_id):
     """
@@ -28,6 +145,11 @@ def _update_class_predictions(class_id):
     count_updated = 0
 
     for student in students:
+        grade_factors = get_student_grade_factors(student)
+        if grade_factors["semester_1"] is None and grade_factors["semester_2"] is None:
+            logger.info("Skipping prediction for student %s: no recorded semester grades", student.id)
+            continue
+
         # Predict
         try:
             grade_pred, category_idx = predict_student(student)
@@ -56,17 +178,26 @@ def _update_class_predictions(class_id):
             },
         )
 
-        # Handle Alerts & Recommendations
-        # Clear old ones to avoid duplicates/stale data
-        Alerte.objects.filter(etudiant=student).delete()
-        Recommandation.objects.filter(etudiant=student).delete()
+        # Refresh generated recommendations without deleting teacher-authored items.
+        Recommandation.objects.filter(
+            etudiant=student, contenu__in=GENERATED_RECOMMENDATIONS
+        ).delete()
 
-        # 1. ALERTS
+        # High-risk predictions trigger one managed alert; unrelated alerts are preserved.
+        generated_alerts = Alerte.objects.filter(
+            etudiant=student, message__startswith=GENERATED_ALERT_PREFIX
+        )
         if category_label == "At risk":
-            Alerte.objects.create(
-                etudiant=student,
-                message=f"At risk: predicted average is {grade_pred}/20. Please review the recommendations.",
-            )
+            alert = generated_alerts.first()
+            message = f"{GENERATED_ALERT_PREFIX}{grade_pred}/20. Please review the recommendations."
+            if alert:
+                alert.message = message
+                alert.save(update_fields=["message"])
+                generated_alerts.exclude(pk=alert.pk).delete()
+            else:
+                Alerte.objects.create(etudiant=student, message=message)
+        else:
+            generated_alerts.delete()
 
         # 2. RECOMMENDATIONS
         recs_to_create = []
@@ -98,22 +229,97 @@ def _update_class_predictions(class_id):
 
 @api_view(["POST"])
 @authentication_classes([JWTAuthentication])
+@permission_classes([IsTeacherUserType])
+def teacher_early_warning(request):
+    """Refresh and return risk summaries for the authenticated teacher's classes."""
+    api_config = apps.get_app_config("data")
+    if not api_config.model_classif or not api_config.model_reg:
+        return Response(
+            {"success": False, "message": "Prediction models are unavailable."},
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+
+    class_ids = _teacher_class_ids(request.user)
+    if not class_ids:
+        return Response(
+            {
+                "success": True,
+                "summary": {"low": 0, "medium": 0, "high": 0, "not_analyzed": 0},
+                "students": [],
+            }
+        )
+
+    for class_id in class_ids:
+        _update_class_predictions(class_id)
+
+    students = Utilisateur.objects.filter(
+        classe_id__in=class_ids, user_type="student"
+    ).select_related("classe", "performance")
+    summary = {"low": 0, "medium": 0, "high": 0, "not_analyzed": 0}
+    warning_students = []
+
+    for student in students:
+        grades = get_student_grade_factors(student)
+        if grades["semester_1"] is None and grades["semester_2"] is None:
+            summary["not_analyzed"] += 1
+            continue
+
+        try:
+            performance = student.performance
+        except Performance.DoesNotExist:
+            summary["not_analyzed"] += 1
+            continue
+
+        risk_level = PERFORMANCE_RISK_LEVELS.get(performance.categorie_risque)
+        if risk_level is None:
+            summary["not_analyzed"] += 1
+            continue
+
+        risk_key = risk_level.lower()
+        summary[risk_key] += 1
+        explanation = _grade_explanation(student, risk_level)
+        warning_students.append(
+            {
+                "student_id": student.id,
+                "student_name": f"{student.first_name} {student.last_name}".strip(),
+                "class_name": student.classe.nom if student.classe else "Unassigned",
+                "predicted_average": performance.moyenne_generale,
+                "performance_category": performance.categorie_risque,
+                "risk_level": risk_level,
+                "factors": explanation["factors"],
+                "explanation_note": explanation["explanation_note"],
+                "alert_generated": risk_level == ALERT_RISK_LEVEL,
+            }
+        )
+
+    risk_order = {"High": 0, "Medium": 1, "Low": 2}
+    warning_students.sort(key=lambda student: (risk_order[student["risk_level"]], student["student_name"].lower()))
+    return Response(
+        {"success": True, "summary": summary, "students": warning_students}
+    )
+
+
+@api_view(["POST"])
+@authentication_classes([JWTAuthentication])
 @permission_classes([IsAdminOrTeacherUserType])
 def classify_class_students(request):
     """
     Explicitly trigger classification.
     """
     try:
-        class_id = request.data.get("class_id")
-        if not class_id:
+        class_id, error_response = _validated_class_id(request)
+        if error_response:
+            return error_response
+
+        api_config = apps.get_app_config("data")
+        if not api_config.model_classif or not api_config.model_reg:
             return Response(
-                {"error": "class_id is required"}, status=status.HTTP_400_BAD_REQUEST
+                {"success": False, "error": "Prediction models are unavailable"},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
 
         _update_class_predictions(class_id)
-
-        # Return results using the dashboard format or simple list
-        return class_dashboard(request._request)
+        return Response(_class_dashboard_data(class_id))
 
     except Exception as e:
         logger.error(f"Error in classify_class_students: {str(e)}")
@@ -139,6 +345,16 @@ def predict_grades(request):
         # Check if class_id is present (Class Mode)
         class_id = data.get("class_id")
         if class_id:
+            class_id, error_response = _validated_class_id(request)
+            if error_response:
+                return error_response
+            api_config = apps.get_app_config("data")
+            if not api_config.model_classif or not api_config.model_reg:
+                return Response(
+                    {"success": False, "error": "Prediction models are unavailable"},
+                    status=status.HTTP_503_SERVICE_UNAVAILABLE,
+                )
+
             # Predict for entire class
             students = Utilisateur.objects.filter(
                 classe_id=class_id, user_type="student"
@@ -146,16 +362,19 @@ def predict_grades(request):
             student_results = []
 
             for student in students:
+                grades = get_student_grade_factors(student)
+                if grades["semester_1"] is None and grades["semester_2"] is None:
+                    continue
+
                 # Use helper to get data (G1=S1, G2=S2)
                 df = prepare_student_data(student)
                 g1 = float(df["G1"].iloc[0])
                 g2 = float(df["G2"].iloc[0])
 
                 # Predict
-                try:
-                    grade, _ = predict_student(student)
-                except:
-                    grade = 0
+                grade, _ = predict_student(student)
+                if grade is None:
+                    continue
 
                 student_results.append(
                     {
@@ -214,7 +433,25 @@ def predict_grades(request):
                 {"error": "Invalid data format"}, status=status.HTTP_400_BAD_REQUEST
             )
 
-        # Predict
+        from ..ml_utils import REQUIRED_COLUMNS
+
+        missing_columns = sorted(set(REQUIRED_COLUMNS) - set(df.columns))
+        if missing_columns:
+            return Response(
+                {
+                    "success": False,
+                    "error": "Missing required prediction fields",
+                    "fields": missing_columns,
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        df = df[REQUIRED_COLUMNS].apply(pd.to_numeric, errors="coerce")
+        if df.empty or df.isna().any().any() or not df.map(lambda value: pd.notna(value) and abs(value) != float("inf")).all().all():
+            return Response(
+                {"success": False, "error": "Prediction fields must contain finite numeric values"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         predictions = model.predict(df)
 
         return Response({"success": True, "predictions": predictions.tolist()})
@@ -229,11 +466,9 @@ def predict_grades(request):
 @permission_classes([IsAdminOrTeacherUserType])
 def get_class_alerts(request):
     try:
-        class_id = request.data.get("class_id")
-        if not class_id:
-            return Response(
-                {"error": "class_id is required"}, status=status.HTTP_400_BAD_REQUEST
-            )
+        class_id, error_response = _validated_class_id(request)
+        if error_response:
+            return error_response
 
         # Fetch alerts joined with Performance to get risk category
         alerts = Alerte.objects.filter(etudiant__classe_id=class_id).select_related(
@@ -281,11 +516,9 @@ def get_class_alerts(request):
 @permission_classes([IsAdminOrTeacherUserType])
 def get_class_recommendations(request):
     try:
-        class_id = request.data.get("class_id")
-        if not class_id:
-            return Response(
-                {"error": "class_id is required"}, status=status.HTTP_400_BAD_REQUEST
-            )
+        class_id, error_response = _validated_class_id(request)
+        if error_response:
+            return error_response
 
         # Get students with their performance
         students = Utilisateur.objects.filter(
@@ -349,62 +582,70 @@ def get_class_recommendations(request):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+def _class_dashboard_data(class_id):
+    perfs = Performance.objects.filter(etudiant__classe_id=class_id).select_related(
+        "etudiant"
+    )
+
+    classification = []
+    for p in perfs:
+        classification.append(
+            {
+                "student_id": p.etudiant.id,
+                "student_name": f"{p.etudiant.first_name} {p.etudiant.last_name}",
+                "average_score": p.moyenne_generale,
+                "performance_category": p.categorie_risque,
+                "risk_level": PERFORMANCE_RISK_LEVELS.get(
+                    p.categorie_risque, "Not analyzed"
+                ),
+            }
+        )
+
+    if perfs.exists():
+        stats_data = {
+            "average_score": perfs.aggregate(Avg("moyenne_generale"))[
+                "moyenne_generale__avg"
+            ]
+            or 0,
+            "at_risk_count": perfs.filter(categorie_risque="At risk").count(),
+            "good_performers": perfs.filter(
+                categorie_risque="High performer"
+            ).count(),
+            "total_students": perfs.count(),
+        }
+    else:
+        stats_data = None
+
+    alerts = list(
+        Alerte.objects.filter(etudiant__classe_id=class_id).values(
+            "etudiant_id", "message"
+        )
+    )
+    alerts = [
+        {"student_id": alert["etudiant_id"], "message": alert["message"]}
+        for alert in alerts
+    ]
+    return {
+        "success": True,
+        "classification": classification,
+        "statistics": stats_data,
+        "alerts": alerts,
+        "recommendations": [],
+    }
+
+
 @api_view(["POST"])
 @authentication_classes([JWTAuthentication])
 @permission_classes([IsAdminOrTeacherUserType])
 def class_dashboard(request):
     try:
-        class_id = request.data.get("class_id")
-        if not class_id:
-            return Response(
-                {"error": "class_id is required"}, status=status.HTTP_400_BAD_REQUEST
-            )
-
-        perfs = Performance.objects.filter(etudiant__classe_id=class_id).select_related(
-            "etudiant"
-        )
-
-        classification = []
-        for p in perfs:
-            classification.append(
-                {
-                    "student_id": p.etudiant.id,
-                    "student_name": f"{p.etudiant.first_name} {p.etudiant.last_name}",
-                    "average_score": p.moyenne_generale,
-                    "performance_category": p.categorie_risque,
-                }
-            )
-
-        if perfs.exists():
-            stats_data = {
-                "average_score": perfs.aggregate(Avg("moyenne_generale"))[
-                    "moyenne_generale__avg"
-                ]
-                or 0,
-                "at_risk_count": perfs.filter(categorie_risque="At risk").count(),
-                "good_performers": perfs.filter(
-                    categorie_risque="High performer"
-                ).count(),
-                "total_students": perfs.count(),
-            }
-        else:
-            stats_data = None
-
-        alerts = []
-        db_alerts = Alerte.objects.filter(etudiant__classe_id=class_id)
-        for a in db_alerts:
-            alerts.append(
-                {"student_id": a.etudiant.id, "message": _english_alert_message(a)}
-            )
-
-        return Response(
-            {
-                "classification": classification,
-                "statistics": stats_data,
-                "alerts": alerts,
-                "recommendations": [],
-            }
-        )
+        class_id, error_response = _validated_class_id(request)
+        if error_response:
+            return error_response
+        return Response(_class_dashboard_data(class_id))
     except Exception as e:
         logger.error(f"Error in class_dashboard: {str(e)}")
-        return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        return Response(
+            {"success": False, "error": str(e)},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        )

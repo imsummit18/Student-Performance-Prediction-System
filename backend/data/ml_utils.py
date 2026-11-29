@@ -43,21 +43,10 @@ REQUIRED_COLUMNS = [
 
 def prepare_student_data(student):
     """Convert a Django student record into a Pandas DataFrame for the AI model."""
-    # 1. Retrieve actual grades (S1/S2 averages)
-    notes = Note.objects.filter(etudiant=student)
-    g1 = (
-        notes.filter(matiere__semestre=1).aggregate(avg=Avg("note_module"))["avg"]
-        or 10.0
-    )
-    g2 = (
-        notes.filter(matiere__semestre=2).aggregate(avg=Avg("note_module"))["avg"] or g1
-    )
+    grade_factors = get_student_grade_factors(student)
+    g1 = grade_factors["semester_1"] or 10.0
+    g2 = grade_factors["semester_2"] or g1
 
-    # 2. Calculate absences (e.g., 20 sessions minus attendance)
-    total_absences = sum([(20 - n.presence) for n in notes]) if notes.exists() else 0
-
-    # 3. Default values (imputation) for missing demographic data
-    # Use statistical medians to avoid blocking predictions.
     data = {
         "school": 0,
         "sex": 0,
@@ -88,13 +77,23 @@ def prepare_student_data(student):
         "Dalc": 1,
         "Walc": 1,
         "health": 5,
-        # Dynamic values
-        "absences": total_absences,
+        "absences": 0,
         "G1": float(g1),
         "G2": float(g2),
     }
 
     return pd.DataFrame([data], columns=REQUIRED_COLUMNS)
+
+
+def get_student_grade_factors(student):
+    """Return recorded semester averages, leaving unavailable semesters empty."""
+    notes = Note.objects.filter(etudiant=student)
+    averages = notes.values("matiere__semestre").annotate(avg=Avg("note_module"))
+    grades = {row["matiere__semestre"]: row["avg"] for row in averages}
+    return {
+        "semester_1": float(grades[1]) if grades.get(1) is not None else None,
+        "semester_2": float(grades[2]) if grades.get(2) is not None else None,
+    }
 
 
 def predict_student(student):

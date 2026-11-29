@@ -4,6 +4,8 @@ Student Performance Prediction System is a digital university portal for academi
 
 The platform gives administrators, teachers, and students a shared space to manage academic data, follow progress, detect at-risk students early, and generate useful recommendations.
 
+For detailed developer documentation covering the backend, frontend, data model, API routes, prediction flow, setup, and testing, see [README_DETAILED.md](README_DETAILED.md).
+
 ## Main Features
 
 - Admin dashboard for university-wide academic overview

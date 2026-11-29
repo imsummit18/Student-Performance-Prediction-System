@@ -62,6 +62,7 @@ export const endpoints = {
       classAlerts: `${API_BASE_URL}/ml/class-alerts/`,
       classRecommendations: `${API_BASE_URL}/ml/class-recommendations/`,
       classDashboard: `${API_BASE_URL}/ml/class-dashboard/`,
+      teacherEarlyWarning: `${API_BASE_URL}/ml/teacher-early-warning/`,
   },
   teacherDashboard: {
     matieres: `${API_BASE_URL}/teacher/matieres/`,

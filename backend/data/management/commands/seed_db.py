@@ -5,10 +5,10 @@
 # from data.models import Classe, Matiere, Note, Utilisateur
 
 # class Command(BaseCommand):
-#     help = 'Importe les vraies données UCI (student-mat.csv) dans la base Django'
+#     help = 'Importe les vraies données UEL (student-mat.csv) dans la base Django'
 
 #     def handle(self, *args, **kwargs):
-#         self.stdout.write("📂 Lecture des données réelles UCI...")
+#         self.stdout.write("📂 Lecture des données réelles UEL...")
 
 #         # 1. Localisation du fichier CSV
 #         # Assure-toi que le fichier est bien dans backend/raw_data/
@@ -38,7 +38,7 @@
 
 #         # Classe Unique (pour mettre tout le monde ensemble)
 #         classe, _ = Classe.objects.get_or_create(
-#             nom="Classe Data Science (UCI)",
+#             nom="Classe Data Science (UEL)",
 #             defaults={'enseignant_responsable': prof}
 #         )
 
@@ -64,24 +64,24 @@
 #         self.stdout.write("🚀 Importation des étudiants...")
 
 #         with open(file_path, 'r', encoding='utf-8') as file:
-#             # Le fichier UCI utilise souvent le point-virgule ';' comme séparateur
+#             # Le fichier UEL utilise souvent le point-virgule ';' comme séparateur
 #             reader = csv.DictReader(file, delimiter=';')
 #             count = 0
 
 #             for row in reader:
 #                 try:
 #                     # Génération d'un profil étudiant
-#                     student_email = f"student.uci.{count+1}@school.com"
+#                     student_email = f"student.UEL.{count+1}@school.com"
 
 #                     student, created = Utilisateur.objects.get_or_create(
 #                         username=student_email,
 #                         defaults={
 #                             'email': student_email,
 #                             'first_name': "Student",
-#                             'last_name': f"UCI-{count+1}",
+#                             'last_name': f"UEL-{count+1}",
 #                             'user_type': 'student',
 #                             'classe': classe,
-#                             'n_appogie': f"UCI{2024000+count}", # Faux CNE unique
+#                             'n_appogie': f"UEL{2024000+count}", # Faux CNE unique
 #                             'phone': "0600000000"
 #                         }
 #                     )
@@ -141,10 +141,10 @@ from data.models import Classe, Matiere, Note, Utilisateur
 
 
 class Command(BaseCommand):
-    help = "Import real UCI data (student-mat.csv) into the Django database"
+    help = "Import real UEL data (student-mat.csv) into the Django database"
 
     def handle(self, *args, **kwargs):
-        self.stdout.write("📂 Reading real UCI dataset...")
+        self.stdout.write("📂 Reading real UEL dataset...")
 
         # 1. Locate the CSV file
         # Make sure the file is located inside backend/raw_data/
@@ -177,7 +177,7 @@ class Command(BaseCommand):
 
         # Create a single class (to group all students together)
         classe, created = Classe.objects.get_or_create(
-            nom="Data Science Class (UCI)", defaults={"enseignant_responsable": prof}
+            nom="Data Science Class (UEL)", defaults={"enseignant_responsable": prof}
         )
 
         # Create subjects to represent the two semesters
@@ -203,24 +203,24 @@ class Command(BaseCommand):
         self.stdout.write("🚀 Importing students...")
 
         with open(file_path, "r", encoding="utf-8") as file:
-            # The UCI dataset typically uses a semicolon ';' as the delimiter
+            # The UEL dataset typically uses a semicolon ';' as the delimiter
             reader = csv.DictReader(file, delimiter=";")
             count = 0
 
             for row in reader:
                 try:
                     # Generate a student profile
-                    student_email = f"student.uci.{count+1}@school.com"
+                    student_email = f"student.UEL.{count+1}@school.com"
 
                     student, created = Utilisateur.objects.get_or_create(
                         username=student_email,
                         defaults={
                             "email": student_email,
                             "first_name": "Student",
-                            "last_name": f"UCI-{count+1}",
+                            "last_name": f"UEL-{count+1}",
                             "user_type": "student",
                             "classe": classe,
-                            "n_appogie": f"UCI{2024000+count}",  # Generate a unique fictional student ID
+                            "n_appogie": f"UEL{2024000+count}",  # Generate a unique fictional student ID
                             "phone": "0600000000",
                         },
                     )

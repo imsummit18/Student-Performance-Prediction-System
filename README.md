@@ -131,7 +131,7 @@ Password: prof123
 
 ```text
 Student
-Email: student.uci.1@school.com
+Email: student.UEL.1@school.com
 Password: student123
 ```
 

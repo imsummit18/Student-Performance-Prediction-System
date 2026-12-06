@@ -335,7 +335,7 @@ Stop the containers with `Ctrl+C`; to remove containers, use `docker compose dow
 
 ## Demo Data
 
-The management command `python manage.py seed_db` reads `backend/raw_data/student-mat.csv` and creates a demo teacher, a class, two semester subjects, students, and S1/S2 grades based on UCI student-mat data. It places imported students into one class so the dashboard and early-warning workflow have records to analyze.
+The management command `python manage.py seed_db` reads `backend/raw_data/student-mat.csv` and creates a demo teacher, a class, two semester subjects, students, and S1/S2 grades based on UEL student-mat data. It places imported students into one class so the dashboard and early-warning workflow have records to analyze.
 
 Run it from `backend/` after migrations:
 

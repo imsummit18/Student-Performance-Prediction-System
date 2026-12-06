@@ -35,8 +35,9 @@ COPY . .
 ARG VITE_API_BASE_URL
 ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
 
-RUN npm run build
+ENV NODE_OPTIONS="--max-old-space-size=768"
 
+RUN npm run build
 
 # Stage 2: Production static server
 FROM node:22-alpine AS production

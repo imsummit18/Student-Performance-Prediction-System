@@ -92,7 +92,7 @@ def get_subject_success_rate(request):
     Retrieve success rate by subject
     """
     # Calculate success rate for each subject
-    subject_data = Matiere.objects.annotate(
+    subject_data = Matiere.objects.filter(note__isnull=False).annotate(
         success_rate=Avg('note__note_module')
     ).values('nom', 'success_rate')
 

@@ -48,6 +48,32 @@ class RolePermissionTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
 
+    def test_subject_success_rate_ignores_subjects_without_grades(self):
+        Note.objects.create(
+            etudiant=self.student,
+            matiere=self.matiere,
+            note_module=15,
+            note_devoir_projet=14,
+            assiduite=1.0,
+            presence=20,
+        )
+        Matiere.objects.create(
+            nom="Ungraded subject",
+            coefficient=1,
+            semestre=1,
+            classe=self.classe,
+            enseignant=self.teacher,
+        )
+
+        self.client.force_authenticate(user=self.admin)
+        response = self.client.get("/api/charts/subject-success-rate/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.data,
+            [{"subject": "Mathematics", "success_rate": 15.0}],
+        )
+
     def test_teacher_cannot_access_admin_student_list(self):
         self.client.force_authenticate(user=self.teacher)
         response = self.client.get("/api/students/")

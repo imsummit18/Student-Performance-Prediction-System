@@ -25,13 +25,79 @@
 
 
 
+# services:
+#   backend:
+#     build:
+#       context: ./backend
+#       dockerfile: Dockerfile
+
+#     container_name: spps_backend
+
+#     ports:
+#       - "8000:8000"
+
+#     env_file:
+#       - ./backend/.env
+
+#     volumes:
+#       - ./backend/db.sqlite3:/app/db.sqlite3
+
+#     restart: unless-stopped
+
+#   frontend:
+#     build:
+#       context: ./frontend
+#       dockerfile: Dockerfile
+#       args:
+#         VITE_API_BASE_URL: ${VITE_API_BASE_URL}
+
+#     container_name: spps_frontend
+
+#     ports:
+#       - "3000:80"
+
+#     depends_on:
+#       - backend
+
+#     restart: unless-stopped
+
+
+
 services:
+  # PostgreSQL database
+  db:
+    image: postgres:16-alpine
+    container_name: spps_database
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+    networks:
+      - spps_network
+
+  # Django backend
   backend:
     build:
       context: ./backend
       dockerfile: Dockerfile
 
     container_name: spps_backend
+    restart: unless-stopped
 
     ports:
       - "8000:8000"
@@ -39,11 +105,17 @@ services:
     env_file:
       - ./backend/.env
 
-    volumes:
-      - ./backend/db.sqlite3:/app/db.sqlite3
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
 
-    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
 
+    networks:
+      - spps_network
+
+  # React frontend
   frontend:
     build:
       context: ./frontend
@@ -52,6 +124,7 @@ services:
         VITE_API_BASE_URL: ${VITE_API_BASE_URL}
 
     container_name: spps_frontend
+    restart: unless-stopped
 
     ports:
       - "3000:80"
@@ -59,4 +132,12 @@ services:
     depends_on:
       - backend
 
-    restart: unless-stopped
+    networks:
+      - spps_network
+
+volumes:
+  postgres_data:
+
+networks:
+  spps_network:
+    driver: bridge
